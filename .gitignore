@@ -1,0 +1,5 @@
+# 秘密の値は入れない
+.dev.vars
+*.secret
+.env
+node_modules/
