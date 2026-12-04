@@ -17,7 +17,8 @@
     records: new Map(), edits: 0, uploaded: 0, files: new Map(),
     status: 'idle', message: '', syncedAt: null, signInError: '', signingIn: false,
     page: 'today', filter: 0, priority: null,
-    month: null, selected: null, scheduleDay: null, scheduleJump: true, scheduleScroll: 0
+    month: null, selected: null, scheduleDay: null, scheduleJump: true, scheduleScroll: 0,
+    dragging: false, renderLater: false, focusEvent: null
   };
   var syncing = false, again = false, refreshing = null;
 
@@ -408,6 +409,9 @@
   });
 
   function render() {
+    // A dragged event keeps its block until it is let go; the page is drawn again then.
+    if (state.dragging) { state.renderLater = true; return; }
+    state.renderLater = false;
     var frame = app.querySelector('.timeline-frame');
     if (frame) state.scheduleScroll = frame.scrollTop;
     app.textContent = '';
@@ -429,7 +433,12 @@
         timeline.scrollTop = hour * HOUR;
         state.scheduleJump = !state.syncedAt; // jump again once the first download has arrived
       } else timeline.scrollTop = state.scheduleScroll;
+      if (state.focusEvent) {
+        var moved = timeline.querySelector('.block[data-id="' + CSS.escape(state.focusEvent) + '"]');
+        if (moved) moved.focus({ preventScroll: true });
+      }
     }
+    state.focusEvent = null;
   }
 
   function sideView() {
@@ -686,19 +695,167 @@
     })(hour);
     var layer = h('div', { class: 'blocks' });
     placeBlocks(timed).forEach(function (b) {
-      var height = Math.max(20, (b.end - b.start) * HOUR / 60 - 2);
       var width = 100 / b.lanes;
-      var label = b.open ? b.e.Time : b.e.Time + '–' + b.e.EndTime + '（' + lengthText(b.end - b.start) + '）';
-      layer.appendChild(h('button', { type: 'button', class: 'block', title: b.e.Title + '\n' + label + (b.e.Notes ? '\n' + b.e.Notes : ''),
-        style: 'top:' + (b.start * HOUR / 60 + 1) + 'px;height:' + height + 'px;left:calc(' + (b.lane * width) + '% + 1px);width:calc(' + width + '% - 4px)',
-        onclick: function () { edit(b.e, true, b.e.Date); } },
-        h('b', { text: b.e.Title }), height >= 36 ? h('span', { text: label }) : null));
+      var block = h('button', { type: 'button', class: 'block',
+        style: 'left:calc(' + (b.lane * width) + '% + 1px);width:calc(' + width + '% - 4px)' });
+      showBlock(block, b.e, b.start, b.end, b.open);
+      attachDrag(block, b);
+      layer.appendChild(block);
     });
     timeline.appendChild(layer);
     if (day === t) timeline.appendChild(h('div', { class: 'now-line', style: 'top:' + (nowMinutes() * HOUR / 60) + 'px', 'aria-hidden': 'true' }));
     parts.push(h('div', { class: 'card timeline-frame' }, timeline));
-    if (!allDay.length) parts.push(h('p', { class: 'note', style: 'margin-top:8px', text: '空いている時間を押すと、その時刻から予定を追加できます。' }));
+    parts.push(h('p', { class: 'note', style: 'margin-top:8px', text: (allDay.length ? '' : '空いている時間を押すと、その時刻から予定を追加できます。') +
+      '予定の上下の端をドラッグすると長さを、長押ししてから上下に動かすと時刻を変えられます。' }));
     return parts;
+  }
+
+  /** Fills an event block for the given times; also used while the block is dragged (ScheduleView.ShowEventBlock). */
+  function showBlock(el, e, start, end, open) {
+    var height = Math.max(20, (end - start) * HOUR / 60 - 2);
+    var range = open ? clock(start) : clock(start) + '–' + clock(end) + '（' + lengthText(end - start) + '）';
+    el.style.top = (start * HOUR / 60 + 1) + 'px';
+    el.style.height = height + 'px';
+    el.textContent = '';
+    add(el, [h('b', { text: e.Title }), height >= 36 ? h('span', { text: range }) : null]);
+    el.title = e.Title + '\n' + (open ? range + '（終了時刻なし）' : range) + (e.Notes ? '\n' + e.Notes : '') +
+      '\n上下の端をドラッグして長さを、長押ししてから上下に動かして時刻を変えられます。';
+  }
+
+  // ---------- Dragging an event (as ScheduleView.AttachEventDrag on the desktop, 2.2.2–2.2.3) ----------
+  var SNAP = 5, LAST_MINUTE = 23 * 60 + 59, HOLD_MS = 400, WOBBLE = 10;
+  var NONE = 0, WAITING = 1, TOP = 2, BOTTOM = 3, MOVE = 4, PAN = 5;
+
+  /** The times a drag gives. TOP and BOTTOM change one end, MOVE keeps the length; 5-minute steps within the day, at least 5 minutes long. */
+  function dragTimes(kind, start, end, movedMinutes) {
+    var delta = Math.round(movedMinutes / SNAP) * SNAP;
+    if (kind === TOP) return [Math.max(0, Math.min(start + delta, end - SNAP)), end];
+    if (kind === BOTTOM) return [start, Math.min(LAST_MINUTE, Math.max(end + delta, start + SNAP))];
+    var length = end - start, moved = Math.max(0, Math.min(start + delta, LAST_MINUTE - length));
+    return [moved, moved + length];
+  }
+
+  /**
+   * Drag the top or bottom edge to change the start or the end; press and hold, then move up or down, to move the event.
+   * A short press still opens the editor. Works with a mouse, a pen and a finger.
+   */
+  function attachDrag(el, b) {
+    var kind = NONE, pointer = null, touch = false, downY = 0, downX = 0, downAt = 0, lastY = 0;
+    var start = b.start, end = b.end, timer = 0, frame = 0, swallowClick = false;
+    function layerTop() { return el.parentNode.getBoundingClientRect().top; }
+    function grip() { return touch ? 12 : 7; }
+    function edgeAt(y) { var r = el.getBoundingClientRect(); return y - r.top <= grip() ? TOP : r.bottom - y <= grip() ? BOTTOM : NONE; }
+    function beginMove() { clearTimeout(timer); kind = MOVE; el.classList.add('dragging'); document.body.style.cursor = 'move'; }
+    function follow() {
+      var times = dragTimes(kind, b.start, b.end, (lastY - layerTop() - downY) * 60 / HOUR);
+      start = times[0]; end = times[1];
+      showBlock(el, b.e, start, end, b.open && kind !== BOTTOM);
+    }
+    function scroller() {
+      var box = el.closest('.timeline-frame');
+      return box && box.scrollHeight > box.clientHeight + 1 ? box : null;
+    }
+    function scrollLoop() {
+      // Scrolls the hours while a dragged event is near the top or bottom of the visible part (ScrollWhileDragging).
+      frame = 0;
+      if (kind !== TOP && kind !== BOTTOM && kind !== MOVE) return;
+      var box = scroller(), inner = !!box;
+      var top = inner ? box.getBoundingClientRect().top : 0, bottom = inner ? box.getBoundingClientRect().bottom : innerHeight;
+      var step = lastY < top + 32 ? -8 : lastY > bottom - 32 ? 8 : 0;
+      if (step) {
+        if (inner) box.scrollTop += step; else window.scrollBy(0, step);
+        follow();
+      }
+      frame = requestAnimationFrame(scrollLoop);
+    }
+    function swallow() {
+      // The click that follows a drag (or a press that moved away) does not open the editor.
+      swallowClick = true;
+      setTimeout(function () { swallowClick = false; }, 600);
+    }
+    function finish(commit) {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame); frame = 0;
+      var finished = kind;
+      kind = NONE; pointer = null;
+      state.dragging = false;
+      el.classList.remove('dragging', 'resizing');
+      document.body.style.cursor = '';
+      if (finished === PAN) swallow();
+      if (finished === NONE || finished === WAITING || finished === PAN) { if (state.renderLater) render(); return; }
+      swallow();
+      if (commit && (start !== b.start || end !== b.end)) {
+        var open = b.open && finished !== BOTTOM;
+        state.renderLater = false;
+        put(copy(b.e, { Time: clock(start), EndTime: open ? b.e.EndTime : clock(end) }));
+        return;
+      }
+      showBlock(el, b.e, b.start, b.end, b.open);
+      if (state.renderLater) render();
+    }
+    el.addEventListener('pointerdown', function (ev) {
+      if (pointer !== null || (ev.pointerType === 'mouse' && ev.button !== 0)) return;
+      touch = ev.pointerType === 'touch';
+      pointer = ev.pointerId;
+      downY = ev.clientY - layerTop(); downX = ev.clientX; lastY = ev.clientY; downAt = Date.now();
+      start = b.start; end = b.end;
+      kind = edgeAt(ev.clientY) || WAITING;
+      state.dragging = true;
+      if (kind === WAITING) timer = setTimeout(function () { if (kind === WAITING) beginMove(); }, HOLD_MS);
+      else { el.classList.add('resizing'); document.body.style.cursor = 'ns-resize'; }
+      if (!touch) { try { el.setPointerCapture(pointer); } catch (e) { } }
+      if (kind !== WAITING && !frame) frame = requestAnimationFrame(scrollLoop);
+    });
+    el.addEventListener('pointermove', function (ev) {
+      if (pointer === null) { if (ev.pointerType === 'mouse') el.style.cursor = edgeAt(ev.clientY) ? 'ns-resize' : ''; return; }
+      if (ev.pointerId !== pointer) return;
+      if (kind === PAN) {
+        var box = scroller(), dy = lastY - ev.clientY;
+        if (box) box.scrollTop += dy; else window.scrollBy(0, dy);
+        lastY = ev.clientY;
+        return;
+      }
+      lastY = ev.clientY;
+      if (kind === WAITING) {
+        // The timer can be late while the pointer already moves, so the time held decides.
+        if (Date.now() - downAt >= HOLD_MS) beginMove();
+        else {
+          // Moving clearly before the press is held long enough is not a move (a finger then scrolls the page).
+          if (Math.abs(ev.clientY - layerTop() - downY) > WOBBLE || Math.abs(ev.clientX - downX) > WOBBLE) {
+            clearTimeout(timer);
+            if (touch) kind = PAN; // blocks take every touch (touch-action: none), so a swipe on one scrolls here
+            else { kind = NONE; finish(false); swallow(); }
+          }
+          return;
+        }
+      }
+      if (!frame) frame = requestAnimationFrame(scrollLoop);
+      follow();
+    });
+    el.addEventListener('pointerup', function (ev) {
+      if (ev.pointerId !== pointer) return;
+      lastY = ev.clientY;
+      if (kind === WAITING && Date.now() - downAt >= HOLD_MS) { kind = MOVE; follow(); } // held, then let go before the timer came
+      if (kind === MOVE || kind === TOP || kind === BOTTOM) { finish(true); return; }
+      finish(false); // a short press: the click opens the editor
+    });
+    el.addEventListener('pointercancel', function (ev) { if (ev.pointerId === pointer) finish(false); });
+    el.addEventListener('contextmenu', function (ev) { if (kind !== NONE || swallowClick) ev.preventDefault(); });
+    el.addEventListener('mouseleave', function () { if (pointer === null) el.style.cursor = ''; });
+    el.addEventListener('click', function (ev) {
+      if (swallowClick) { ev.preventDefault(); swallowClick = false; return; }
+      edit(b.e, true, b.e.Date);
+    });
+    el.addEventListener('keydown', function (ev) {
+      // Keyboard: Alt + ↑/↓ moves the event by 5 minutes, Shift + Alt + ↑/↓ changes the end.
+      if (!ev.altKey || (ev.key !== 'ArrowUp' && ev.key !== 'ArrowDown')) return;
+      ev.preventDefault();
+      var times = dragTimes(ev.shiftKey ? BOTTOM : MOVE, b.start, b.end, ev.key === 'ArrowUp' ? -SNAP : SNAP);
+      if (times[0] === b.start && times[1] === b.end) return;
+      state.focusEvent = b.e.Id;
+      put(copy(b.e, { Time: clock(times[0]), EndTime: b.open && !ev.shiftKey ? b.e.EndTime : clock(times[1]) }));
+    });
+    el.setAttribute('data-id', b.e.Id);
   }
 
   function accountView() {
@@ -719,7 +876,7 @@
       h('p', { text: 'ここでの変更はすぐに Google に保存され、パソコン側では次の同期（自動、または「今すぐ同期」）で反映されます。パソコンでの変更は、このページを開いている間は 1 分ごとに読み込みます。' }),
       h('p', { text: 'データは Google ドライブの、Dayledge だけが使う隠しフォルダに保存されます。ほかのファイル・メール・カレンダーは見えません。' }),
       h('p', { text: 'ログインは、ログアウトするまでこのブラウザーに保存されます（使わない期間が 6 か月続くと切れます）。共用のパソコンでは、使い終わったらログアウトしてください。' }),
-      h('p', { style: 'margin:0', text: 'スケジュールのドラッグ操作・タスクバー表示・通知は、パソコンの Dayledge だけの機能です。' })));
+      h('p', { style: 'margin:0', text: 'タスクバー表示と通知領域のアイコンは、パソコンの Dayledge だけの機能です。' })));
     return parts;
   }
 
