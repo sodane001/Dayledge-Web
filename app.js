@@ -11,7 +11,7 @@
   var HOUR = 52, SHORT_EVENT = 30;
   var WEEK = ['日', '月', '火', '水', '木', '金', '土'];
   var app = document.getElementById('app');
-  var VERSION = '1.3.0（開発版）';
+  var VERSION = '1.3.0';
 
   // ---------- Phone or computer (1.3.0) ----------
   // Phones get their own screen: a title bar, tabs at the bottom, a ＋ button, and editors that open from the bottom.
