@@ -201,3 +201,130 @@ dialog::backdrop { background: rgb(10 20 40 / .45) }
 }
 .mobile-status { display: none; font-size: 12px; color: var(--muted); margin: -14px 0 16px }
 @media (prefers-reduced-motion: no-preference) { .btn, .nav, .day, .metric { transition: background-color .12s } }
+
+/* ---------- Phone screen (1.3.0): used when the page sees a phone (html.phone), whatever the width ---------- */
+.dots { display: none }
+html.phone body { font-size: 15px; background: var(--canvas) }
+.pshell { min-height: 100vh; min-height: 100dvh }
+.appbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; padding: calc(8px + env(safe-area-inset-top)) 8px 8px 16px;
+  background: var(--canvas); border-bottom: 1px solid var(--line) }
+.appbar-icon { width: 28px; height: 28px; flex: none }
+.appbar-text { flex: 1; min-width: 0 }
+.appbar h1 { margin: 0; font-size: 20px; line-height: 1.3; font-weight: 700 }
+.appbar p { margin: 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.appbar p span + span::before { content: "・" }
+.appbar p .pstatus:empty { display: none }
+.sync-btn { position: relative; width: 44px; height: 44px; flex: none; border: 0; border-radius: 50%; background: none; color: var(--muted); display: grid; place-items: center }
+.sync-btn:active { background: var(--hover) }
+.sync-btn svg { width: 22px; height: 22px }
+.sync-btn .dot { position: absolute; right: 8px; top: 8px; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); border: 2px solid var(--canvas) }
+.sync-btn.ok .dot { background: #2e9d5b } .sync-btn.busy .dot { background: var(--accent) } .sync-btn.error .dot { background: var(--warning) }
+@media (prefers-reduced-motion: no-preference) { .sync-btn.busy svg { animation: spin 1s linear infinite } }
+@keyframes spin { to { transform: rotate(360deg) } }
+.pshell .pmain { display: block; padding: 14px 12px calc(100px + env(safe-area-inset-bottom)); max-width: 640px; margin: 0 auto }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: var(--card); border-top: 1px solid var(--line);
+  padding: 4px 2px calc(4px + env(safe-area-inset-bottom)) }
+.tab { flex: 1; min-width: 0; min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 0;
+  border: 0; background: none; color: var(--muted); font-size: 11px; line-height: 1.2; -webkit-tap-highlight-color: transparent }
+.tab svg { width: 22px; height: 22px; padding: 3px 16px; box-sizing: content-box; border-radius: 15px }
+.tab span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+.tab[aria-current="page"] { color: var(--accent); font-weight: 600 }
+.tab[aria-current="page"] svg { background: var(--tint) }
+.fab { position: fixed; right: 16px; bottom: calc(78px + env(safe-area-inset-bottom)); z-index: 6; width: 56px; height: 56px; border: 0; border-radius: 18px;
+  background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; box-shadow: 0 6px 18px -4px rgb(0 0 0 / .35); -webkit-tap-highlight-color: transparent }
+.fab:active { filter: brightness(1.1) }
+.fab svg { width: 26px; height: 26px; stroke-width: 2.4 }
+html.phone .banner { flex-wrap: wrap; padding: 10px 12px; margin-bottom: 12px; font-size: 13px }
+html.phone .btn { min-height: 40px; padding: 6px 14px; border-radius: 10px }
+html.phone .icon-btn { width: 44px; height: 44px }
+
+/* Phone: today, lists, To Do */
+html.phone .metrics { grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px }
+html.phone .metric { flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px; border-radius: 14px }
+html.phone .metric b { font-size: 22px }
+html.phone .metric span { font-size: 11px; line-height: 1.3 }
+html.phone .now { grid-template-columns: 1fr 1fr; margin-bottom: 16px; border-radius: 14px }
+html.phone .now > div { padding: 12px }
+html.phone .section-head { margin: 4px 2px 8px }
+html.phone .section-head h2 { font-size: 16px }
+html.phone .card { border-radius: 14px }
+html.phone .list { margin-bottom: 16px }
+html.phone .row { min-height: 64px; padding: 4px 6px; gap: 2px }
+html.phone .row + .row { margin: 0 10px; padding: 4px 0 }
+html.phone .row .lead { width: 44px; height: 44px }
+html.phone .row .lead svg { width: 23px; height: 23px }
+html.phone .row .words { padding: 8px 6px; cursor: pointer; border-radius: 8px; -webkit-tap-highlight-color: transparent }
+html.phone .row .words:active { background: var(--hover) }
+html.phone .row .title { font-size: 15px }
+html.phone .row .detail, html.phone .row .notes { font-size: 12.5px }
+html.phone .row .icon-btn { display: none }
+html.phone .filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-left: -12px; margin-right: -12px; padding: 0 12px 2px }
+html.phone .filters::-webkit-scrollbar { display: none }
+html.phone .filters .btn { border-radius: 18px; min-height: 36px; flex: none }
+html.phone .note { margin: 2px 4px 12px; font-size: 12px }
+
+/* Phone: calendar with dots */
+html.phone .cal { padding: 10px 6px 8px }
+html.phone .cal-bar { margin: 0 4px 6px }
+html.phone .cal-bar h2 { font-size: 18px }
+html.phone .day { height: 50px; margin: 0; padding: 4px 0 2px; align-items: center; border: 0; border-radius: 10px; background: none }
+html.phone .day.sat.cur, html.phone .day.sun.cur { background: none }
+html.phone .day.sel { background: var(--tint) }
+html.phone .day .num { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; font-size: 14px }
+html.phone .day.today .num { background: var(--accent); color: var(--accent-ink) }
+html.phone .day .pre, html.phone .day .more { display: none }
+html.phone .dots { display: flex; gap: 3px; margin-top: 3px; height: 6px }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent) }
+.dots i.todo { background: var(--muted) }
+
+/* Phone: schedule with the week strip */
+.wmonth { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 4px 4px }
+.wstrip { display: grid; grid-template-columns: 28px repeat(7, minmax(0, 1fr)) 28px; align-items: center; margin: 0 -6px 6px }
+.wstrip .arrow { height: 60px; border: 0; background: none; color: var(--muted); font-size: 22px; padding: 0 }
+.wday { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 4px 0; border: 0; border-radius: 12px; background: none; color: var(--muted); font-size: 11px; -webkit-tap-highlight-color: transparent }
+.wday b { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; font-size: 16px; font-weight: 600; color: var(--ink) }
+.wday i { width: 5px; height: 5px; border-radius: 50% }
+.wday i.on { background: var(--accent) }
+.wday.sat span, .wday.sat b { color: var(--sat) } .wday.sun span, .wday.sun b { color: var(--sun) }
+.wday.today b { color: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent) }
+.wday.sel b { background: var(--accent); color: var(--accent-ink); box-shadow: none }
+.sched-sub { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 2px 10px; font-size: 13px; color: var(--muted) }
+.sched-sub span { margin-right: auto }
+html.phone .timeline-frame { min-height: 260px }
+html.phone .timeline { margin: 10px 10px 10px 0 }
+html.phone .hour span { width: 48px }
+html.phone .hour::after { left: 48px }
+html.phone .blocks { left: 50px }
+html.phone .now-line { left: 44px }
+html.phone .block { border-radius: 8px; padding: 4px 8px }
+
+/* Phone: settings */
+html.phone .account { padding: 16px }
+html.phone .account dl { grid-template-columns: 1fr; gap: 0 }
+html.phone .account dd { margin-bottom: 8px }
+
+/* Phone: editors open from the bottom */
+html.phone dialog { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: 20px 20px 0 0; max-height: 92vh; max-height: 92dvh;
+  padding-bottom: env(safe-area-inset-bottom); overscroll-behavior: contain }
+html.phone dialog:focus { outline: none }
+@media (prefers-reduced-motion: no-preference) { html.phone dialog[open] { animation: sheet-up .22s ease-out } }
+@keyframes sheet-up { from { transform: translateY(40%); opacity: .4 } }
+html.phone .editor { padding: 8px 18px 14px }
+html.phone .editor::before { content: ""; display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 14px }
+html.phone .editor h2 { font-size: 19px; margin-bottom: 12px }
+html.phone .field input[type="text"], html.phone .field input[type="date"], html.phone .field input[type="time"], html.phone .field select, html.phone .field textarea {
+  font-size: 16px; min-height: 44px; border-radius: 10px }
+html.phone .field textarea { height: 84px }
+html.phone .foot { position: sticky; bottom: 0; background: var(--canvas); padding: 10px 0 4px; margin-top: 4px }
+html.phone .foot .btn { min-height: 46px; padding: 6px 16px }
+.chooser .pick { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); text-align: left }
+.chooser .pick:active { background: var(--hover) }
+.chooser .pick .badge { width: 42px; height: 42px; border-radius: 12px; background: var(--tint); color: var(--accent); display: grid; place-items: center; flex: none }
+.chooser .pick .badge svg { width: 22px; height: 22px }
+.chooser .pick b { display: block; font-size: 16px }
+.chooser .pick small { color: var(--muted); font-size: 12px }
+.btn.wide { width: 100%; min-height: 46px; margin-top: 4px }
+html.phone .section-head { flex-wrap: wrap }
+html.phone .section-head h2 { white-space: nowrap }
+html.phone .editor h2:focus { outline: none }
+html.phone .now > div + div { border-top: 0; border-left: 1px solid var(--line) }

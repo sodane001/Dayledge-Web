@@ -11,6 +11,40 @@
   var HOUR = 52, SHORT_EVENT = 30;
   var WEEK = ['日', '月', '火', '水', '木', '金', '土'];
   var app = document.getElementById('app');
+  var VERSION = '1.3.0（開発版）';
+
+  // ---------- Phone or computer (1.3.0) ----------
+  // Phones get their own screen: a title bar, tabs at the bottom, a ＋ button, and editors that open from the bottom.
+  // Tablets and computers keep the computer screen. The choice can be changed on the settings page (or ?view=phone / pc / auto).
+  var VIEW_KEY = 'dayledge-web-view';
+  function looksLikePhone() {
+    var ua = navigator.userAgent || '';
+    if (/iPad|Tablet/i.test(ua)) return false;
+    if (navigator.userAgentData && navigator.userAgentData.mobile === true) return true;
+    if (/iPhone|iPod|Android.+Mobile|Windows Phone|IEMobile|BlackBerry|Opera Mini|Mobile.+Firefox|Mobile Safari/i.test(ua)) return true;
+    // A phone that hides its name (a "desktop site" setting): only a touch screen with a small short side.
+    var touchOnly = !!window.matchMedia && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    return touchOnly && Math.min(screen.width, screen.height) < 600;
+  }
+  var DETECTED_PHONE = looksLikePhone();
+  function savedView() {
+    var asked = new URLSearchParams(location.search).get('view');
+    if (asked === 'phone' || asked === 'pc' || asked === 'auto') { try { localStorage.setItem(VIEW_KEY, asked); } catch (e) { } return asked; }
+    var v = null;
+    try { v = localStorage.getItem(VIEW_KEY); } catch (e) { }
+    return v === 'phone' || v === 'pc' ? v : 'auto';
+  }
+  var VIEW = savedView();
+  var PHONE = VIEW === 'phone' || (VIEW === 'auto' && DETECTED_PHONE);
+  document.documentElement.classList.toggle('phone', PHONE);
+  function setView(view) {
+    VIEW = view;
+    try { if (view === 'auto') localStorage.removeItem(VIEW_KEY); else localStorage.setItem(VIEW_KEY, view); } catch (e) { }
+    PHONE = view === 'phone' || (view === 'auto' && DETECTED_PHONE);
+    document.documentElement.classList.toggle('phone', PHONE);
+    render();
+    window.scrollTo(0, 0);
+  }
 
   var state = {
     account: null, token: null, tokenExpires: 0, device: null,
@@ -375,7 +409,8 @@
     circle: '<circle cx="12" cy="12" r="9"/>',
     edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
     warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
-    plus: '<path d="M12 5v14M5 12h14"/>'
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    sync: '<path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"/><path d="M4 3.5V8h4.5"/><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"/><path d="M20 20.5V16h-4.5"/>'
   };
   function icon(name) {
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -397,7 +432,7 @@
 
   // ---------- Rendering ----------
   var PAGES = [['today', '今日', 'today'], ['schedule', 'スケジュール', 'schedule'], ['tasks', 'To Do', 'tasks'],
-    ['calendar', 'カレンダー', 'calendar'], ['account', 'Google 連携', 'account']];
+    ['calendar', 'カレンダー', 'calendar'], ['account', 'Google 連携', 'account', '設定']];
 
   function navigate(page) {
     if (location.hash !== '#' + page) location.hash = page;
@@ -416,12 +451,19 @@
     if (frame) state.scheduleScroll = frame.scrollTop;
     app.textContent = '';
     if (!state.account) { app.appendChild(signInView()); return; }
-    var main = h('main', null, h('div', { class: 'page' }, pageView()));
-    app.appendChild(h('div', { class: 'shell' }, sideView(), main));
+    if (PHONE) app.appendChild(phoneView());
+    else {
+      var main = h('main', null, h('div', { class: 'page' }, pageView()));
+      app.appendChild(h('div', { class: 'shell' }, sideView(), main));
+    }
     var timeline = app.querySelector('.timeline-frame');
     if (timeline) {
       // The hours scroll inside the card, so the day and its controls stay in view (as on the desktop).
-      if (innerWidth > 760) {
+      if (PHONE) {
+        var tabs = app.querySelector('.tabbar');
+        var below = (tabs ? tabs.offsetHeight : 64) + 12;
+        timeline.style.maxHeight = Math.max(300, innerHeight - timeline.getBoundingClientRect().top - below) + 'px';
+      } else if (innerWidth > 760) {
         var top = timeline.getBoundingClientRect().top + window.scrollY;
         timeline.style.maxHeight = Math.max(300, innerHeight - top - 52) + 'px';
       }
@@ -453,6 +495,63 @@
     return side;
   }
 
+  // ---------- Phone screen (1.3.0) ----------
+  /** Title bar with the sync button, the page, a ＋ button for the page, and tabs at the bottom. */
+  function phoneView() {
+    state.phoneHead = null; state.fab = null;
+    var body = pageView(); // header() fills phoneHead and fab
+    var head = state.phoneHead || ['Dayledge', ''];
+    var bar = h('header', { class: 'appbar' },
+      h('img', { src: 'icon.svg', alt: '', class: 'appbar-icon' }),
+      h('div', { class: 'appbar-text' }, h('h1', { text: head[0] }),
+        h('p', null, state.page === 'today' && head[1] ? h('span', { text: head[1] }) : null, h('span', { class: 'pstatus', id: 'mobile-status', text: statusText() }))),
+      h('button', { type: 'button', class: 'sync-btn', id: 'phone-sync', 'aria-label': '今すぐ同期', title: '今すぐ同期',
+        onclick: function () { if (state.status !== 'login') sync(); } }, icon('sync'), h('span', { class: 'dot' })));
+    var tabs = h('nav', { class: 'tabbar', 'aria-label': 'メニュー' });
+    PAGES.forEach(function (p) {
+      tabs.appendChild(h('button', { type: 'button', class: 'tab', 'aria-current': state.page === p[0] ? 'page' : null,
+        onclick: function () { navigate(p[0]); } }, icon(p[2]), h('span', { text: p[3] || p[1] })));
+    });
+    var fab = state.fab;
+    setTimeout(renderStatus);
+    return h('div', { class: 'pshell' }, bar, h('main', { class: 'pmain' }, body),
+      fab ? h('button', { type: 'button', class: 'fab', 'aria-label': fab.label, title: fab.label, onclick: fab.onclick }, icon('plus')) : null,
+      tabs);
+  }
+
+  /** On a phone, ＋ on the today page asks whether to add an event or a To Do. */
+  function addChooser(day) {
+    var sheet = h('dialog', { class: 'sheet', 'aria-label': '追加' });
+    function pick(isEvent) { sheet.close(); edit(null, isEvent, day); }
+    sheet.appendChild(h('div', { class: 'editor chooser' },
+      h('h2', { text: '追加' }),
+      h('button', { type: 'button', class: 'pick', onclick: function () { pick(true); } }, h('span', { class: 'badge' }, icon('calendar')),
+        h('span', null, h('b', { text: '予定' }), h('small', { text: '時刻のある予定や終日の予定' }))),
+      h('button', { type: 'button', class: 'pick', onclick: function () { pick(false); } }, h('span', { class: 'badge' }, icon('tasks')),
+        h('span', null, h('b', { text: 'To Do' }), h('small', { text: 'やること（期限は省略できます）' }))),
+      btn('キャンセル', function () { sheet.close(); }, 'wide')));
+    sheet.addEventListener('click', function (ev) { if (ev.target === sheet) sheet.close(); });
+    sheet.addEventListener('close', function () { sheet.remove(); });
+    document.body.appendChild(sheet);
+    sheet.showModal();
+  }
+
+  /** A quick sideways swipe on el calls toNext (to the left) or toPrevious (to the right). Event blocks are left to their own dragging. */
+  function onSwipe(el, toNext, toPrevious) {
+    var x = null, y = 0, at = 0;
+    el.addEventListener('touchstart', function (ev) {
+      x = null;
+      if (ev.touches.length !== 1 || ev.target.closest('.block')) return;
+      x = ev.touches[0].clientX; y = ev.touches[0].clientY; at = Date.now();
+    }, { passive: true });
+    el.addEventListener('touchend', function (ev) {
+      if (x === null) return;
+      var t = ev.changedTouches[0], dx = t.clientX - x, dy = t.clientY - y;
+      x = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && Date.now() - at < 800) (dx < 0 ? toNext : toPrevious)();
+    }, { passive: true });
+  }
+
   function statusText() {
     if (state.status === 'busy') return '同期しています…';
     if (state.status === 'error') return state.message;
@@ -473,6 +572,8 @@
     }
     var mobile = document.getElementById('mobile-status');
     if (mobile) mobile.textContent = statusText();
+    var phoneSync = document.getElementById('phone-sync');
+    if (phoneSync) phoneSync.className = 'sync-btn ' + cls;
     var account = document.getElementById('account-status');
     if (account) account.textContent = statusText() || '—';
   }
@@ -492,6 +593,12 @@
   }
 
   function header(title, subtitle, action, onclick) {
+    if (PHONE) {
+      // On a phone the title goes to the bar at the top and the action to the ＋ button.
+      state.phoneHead = [title, subtitle];
+      state.fab = action ? { label: action, onclick: onclick } : null;
+      return [];
+    }
     return [h('div', { class: 'head' },
       h('div', null, h('h1', { text: title }), h('p', { text: subtitle })),
       action ? h('button', { type: 'button', class: 'btn primary', 'aria-label': action, onclick: onclick }, '＋ ', h('span', { class: 'long', text: action })) : null),
@@ -520,7 +627,9 @@
     var late = !e.IsEvent && !e.Done && e.Date && e.Date < today();
     if (late) detail += '  ・期限切れ';
     return h('div', { class: 'row' }, lead,
-      h('div', { class: 'words' },
+      h('div', PHONE ? { class: 'words', role: 'button', tabindex: '0', 'aria-label': '編集 ' + e.Title,
+        onclick: function () { edit(e, e.IsEvent, e.Date); },
+        onkeydown: function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); edit(e, e.IsEvent, e.Date); } } } : { class: 'words' },
         h('div', { class: 'title' + (e.Done ? ' done' : ''), text: e.Title }),
         h('div', { class: 'detail' + (late ? ' late' : ''), text: detail }),
         e.Notes && e.Notes.trim() ? h('div', { class: 'notes', text: e.Notes }) : null),
@@ -539,6 +648,7 @@
   function todayView() {
     var t = today(), all = entries();
     var parts = header('今日', longDate(t), 'タスクを追加', function () { edit(null, false, t); });
+    if (PHONE) state.fab = { label: '予定・To Do を追加', onclick: function () { addChooser(t); } };
     parts.push(h('div', { class: 'metrics' },
       metric('未完了の To Do', all.filter(function (e) { return !e.IsEvent && !e.Done; }).length, 'tasks', function () { openTasks(1); }),
       metric('今日の予定', all.filter(function (e) { return e.IsEvent && isDay(e, t); }).length, 'calendar', function () { showDay(t); }),
@@ -609,6 +719,7 @@
     var cells = Math.ceil((leading + count) / 7) * 7;
     for (var i = 0; i < cells; i++) days.appendChild(dayCell(addDays(month, i - leading), dated, month, t, sel));
     cal.appendChild(days);
+    if (PHONE) onSwipe(cal, function () { moveMonth(1); }, function () { moveMonth(-1); });
     parts.push(cal);
     var agenda = entries().filter(function (e) { return isDay(e, sel); }).sort(by(eventsFirst, byDone, byPriority, byTime));
     parts.push(section(shortDate(sel), agenda, 'この日の予定・To Do はありません。', [
@@ -628,6 +739,10 @@
       var first = sorted[0];
       cell.appendChild(h('span', { class: 'pre', text: (first.IsEvent && first.Time ? first.Time + ' ' : '') + first.Title }));
       if (items.length > 1) cell.appendChild(h('span', { class: 'more', text: '＋' + (items.length - 1) }));
+      // Phones show dots (events, then To Do) instead of the first title.
+      var dots = h('span', { class: 'dots', 'aria-hidden': 'true' });
+      sorted.slice(0, 3).forEach(function (e) { dots.appendChild(h('i', { class: e.IsEvent ? '' : 'todo' })); });
+      cell.appendChild(dots);
       cell.title = sorted.map(function (e) { return (e.IsEvent ? timeRange(e) : 'To Do') + '　' + e.Title; }).join('\n');
     }
     return cell;
@@ -673,7 +788,11 @@
     timed.forEach(function (e) { var s = minutes(e.Time), end = minutes(e.EndTime); if (s !== null && end !== null) for (var i = s; i < end; i++) busy[i] = 1; });
     var busyCount = busy.reduce(function (a, b) { return a + b; }, 0);
     var w = weekday(day);
-    parts.push(h('div', { class: 'sched-bar' },
+    if (PHONE) parts.push(weekStrip(day, t, all),
+      h('div', { class: 'sched-sub' },
+        h('span', { text: timed.length ? '時間の決まった予定 ' + timed.length + ' 件' + (busyCount ? '・' + lengthText(busyCount) : '') : '時間の決まった予定はありません' }),
+        day === t ? null : btn('今日', function () { showSchedule(t); }, '', { 'aria-label': '今日へ移動' })));
+    else parts.push(h('div', { class: 'sched-bar' },
       h('div', { class: 'when' },
         h('h2', { class: w === 0 ? 'sun' : w === 6 ? 'sat' : '' }, dateOf(day).getMonth() + 1 + '月' + dateOf(day).getDate() + '日（' + WEEK[w] + '曜日）',
           day === t ? h('span', { class: 'mark-today', text: '今日' }) : null),
@@ -704,10 +823,31 @@
     });
     timeline.appendChild(layer);
     if (day === t) timeline.appendChild(h('div', { class: 'now-line', style: 'top:' + (nowMinutes() * HOUR / 60) + 'px', 'aria-hidden': 'true' }));
-    parts.push(h('div', { class: 'card timeline-frame' }, timeline));
-    parts.push(h('p', { class: 'note', style: 'margin-top:8px', text: (allDay.length ? '' : '空いている時間を押すと、その時刻から予定を追加できます。') +
+    var frame = h('div', { class: 'card timeline-frame' }, timeline);
+    if (PHONE) onSwipe(frame, function () { showSchedule(addDays(day, 1)); }, function () { showSchedule(addDays(day, -1)); });
+    parts.push(frame);
+    parts.push(h('p', { class: 'note', style: 'margin-top:8px', text: PHONE
+      ? '空いている時間を押すと予定を追加、左右にスワイプすると前後の日に移ります。予定は上下の端で長さを、長押しして動かすと時刻を変えられます。'
+      : (allDay.length ? '' : '空いている時間を押すと、その時刻から予定を追加できます。') +
       '予定の上下の端をドラッグすると長さを、長押ししてから上下に動かすと時刻を変えられます。' }));
     return parts;
+  }
+
+  /** Phones: the week of the shown day, to pick a day with one tap. A dot marks days with events. */
+  function weekStrip(day, t, all) {
+    var first = addDays(day, -weekday(day)), strip = h('div', { class: 'wstrip', role: 'group', 'aria-label': '日付' });
+    var busy = {};
+    all.forEach(function (e) { if (e.IsEvent && e.Date) busy[e.Date] = true; });
+    strip.appendChild(h('button', { type: 'button', class: 'arrow', 'aria-label': '前の週', onclick: function () { showSchedule(addDays(day, -7)); } }, '‹'));
+    for (var i = 0; i < 7; i++) (function (key) {
+      var w = weekday(key);
+      strip.appendChild(h('button', { type: 'button', class: 'wday' + (w === 0 ? ' sun' : w === 6 ? ' sat' : '') + (key === t ? ' today' : '') + (key === day ? ' sel' : ''),
+        'aria-label': shortDate(key) + (key === t ? '（今日）' : ''), 'aria-pressed': String(key === day), onclick: function () { showSchedule(key); } },
+        h('span', { text: WEEK[w] }), h('b', { text: String(dateOf(key).getDate()) }), h('i', { class: busy[key] ? 'on' : '' })));
+    })(addDays(first, i));
+    strip.appendChild(h('button', { type: 'button', class: 'arrow', 'aria-label': '次の週', onclick: function () { showSchedule(addDays(day, 7)); } }, '›'));
+    var m = dateOf(day);
+    return [h('div', { class: 'wmonth', text: m.getFullYear() + '年' + (m.getMonth() + 1) + '月' }), strip];
   }
 
   /** Fills an event block for the given times; also used while the block is dragged (ScheduleView.ShowEventBlock). */
@@ -859,7 +999,7 @@
   }
 
   function accountView() {
-    var parts = header('Google 連携', 'パソコンの Dayledge と同じデータを使う', null);
+    var parts = PHONE ? header('設定', 'Google 連携と表示', null) : header('Google 連携', 'パソコンの Dayledge と同じデータを使う', null);
     var pending = state.edits !== state.uploaded;
     parts.push(h('div', { class: 'card account' },
       h('h2', { text: '連携しているアカウント' }),
@@ -877,6 +1017,16 @@
       h('p', { text: 'データは Google ドライブの、Dayledge だけが使う隠しフォルダに保存されます。ほかのファイル・メール・カレンダーは見えません。' }),
       h('p', { text: 'ログインは、ログアウトするまでこのブラウザーに保存されます（使わない期間が 6 か月続くと切れます）。共用のパソコンでは、使い終わったらログアウトしてください。' }),
       h('p', { style: 'margin:0', text: 'タスクバー表示と通知領域のアイコンは、パソコンの Dayledge だけの機能です。' })));
+    var views = h('div', { class: 'filters', role: 'group', 'aria-label': '表示' });
+    [['auto', '自動'], ['phone', 'スマホ用'], ['pc', 'パソコン用']].forEach(function (v) {
+      views.appendChild(btn(v[1], function () { setView(v[0]); }, VIEW === v[0] ? 'on' : '', { 'aria-pressed': String(VIEW === v[0]) }));
+    });
+    parts.push(h('div', { class: 'card account' },
+      h('h2', { text: '表示' }),
+      h('p', { text: 'この端末は' + (DETECTED_PHONE ? 'スマホ' : 'パソコン・タブレット') + 'と判定しました。いまは' + (PHONE ? 'スマホ用' : 'パソコン用') + 'の画面です。' }),
+      views,
+      h('p', { style: 'margin:10px 0 0;font-size:12px', text: '自動：スマホではスマホ用、パソコンとタブレットではパソコン用の画面にします。この設定はこのブラウザーだけに保存されます。' }),
+      h('p', { style: 'margin:6px 0 0;font-size:12px', text: 'Dayledge Web ' + VERSION })));
     return parts;
   }
 
@@ -885,7 +1035,9 @@
     var dialog = h('dialog', { 'aria-labelledby': 'editor-title' });
     var form = h('form', { class: 'editor', method: 'dialog', novalidate: true });
     dialog.appendChild(form);
-    form.appendChild(h('h2', { id: 'editor-title', text: (isEvent ? '予定' : 'To Do') + (existing ? 'を編集' : 'を追加') }));
+    // On a phone, opening an existing item focuses the heading, so the keyboard does not cover the sheet.
+    form.appendChild(h('h2', { id: 'editor-title', text: (isEvent ? '予定' : 'To Do') + (existing ? 'を編集' : 'を追加'),
+      tabindex: PHONE && existing ? '-1' : null, autofocus: PHONE && !!existing }));
 
     function field(label, control, id) {
       if (id) control.id = id;
@@ -990,8 +1142,8 @@
     dialog.addEventListener('close', function () { dialog.remove(); });
     document.body.appendChild(dialog);
     dialog.showModal();
-    title.focus();
-    title.select();
+    // On a phone the keyboard only opens by itself for a new item.
+    if (!PHONE || !existing) { title.focus(); title.select(); }
   }
 
   function choices(caption, options, selected, change) {
